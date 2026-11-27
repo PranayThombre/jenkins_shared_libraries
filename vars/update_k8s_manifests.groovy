@@ -1,3 +1,4 @@
+
 /**
  * Update Kubernetes manifests with new image tags
  */
@@ -22,45 +23,56 @@ def call(Map config = [:]) {
         passwordVariable: 'GIT_PASSWORD'
     )]) {
 
-        // Use single-quoted Groovy string to prevent secret interpolation
-        sh '''
-            set -eu
+        // Pass non-secret configuration values to the shell
+        withEnv([
+            "GIT_REPO=${gitRepo}",
+            "GIT_BRANCH=${gitBranch}",
+            "GIT_USER_NAME=${gitUserName}",
+            "GIT_USER_EMAIL=${gitUserEmail}",
+            "DOCKER_USERNAME=${dockerUsername}",
+            "IMAGE_TAG=${imageTag}",
+            "MANIFESTS_PATH=${manifestsPath}"
+        ]) {
 
-            git config user.name "$GIT_USER_NAME"
-            git config user.email "$GIT_USER_EMAIL"
+            sh '''
+                set -eu
 
-            # Update main application image
-            sed -i "s|image: .*easyshop-app:.*|image: ${DOCKER_USERNAME}/easyshop-app:${IMAGE_TAG}|g" \
-                "$MANIFESTS_PATH/08-easyshop-deployment.yaml"
+                # Configure Git identity
+                git config user.name "$GIT_USER_NAME"
+                git config user.email "$GIT_USER_EMAIL"
 
-            # Update migration image if file exists
-            if [ -f "$MANIFESTS_PATH/12-migration-job.yaml" ]; then
-                sed -i "s|image: .*easyshop-migration:.*|image: ${DOCKER_USERNAME}/easyshop-migration:${IMAGE_TAG}|g" \
-                    "$MANIFESTS_PATH/12-migration-job.yaml"
-            fi
+                # Update main application image
+                sed -i "s|image: .*easyshop-app:.*|image: ${DOCKER_USERNAME}/easyshop-app:${IMAGE_TAG}|g" \
+                    "$MANIFESTS_PATH/08-easyshop-deployment.yaml"
 
-            # Update ingress domain if file exists
-            if [ -f "$MANIFESTS_PATH/10-ingress.yaml" ]; then
-                sed -i "s|host: .*|host: easyshop.letsdeployit.com|g" \
-                    "$MANIFESTS_PATH/10-ingress.yaml"
-            fi
+                # Update migration image if file exists
+                if [ -f "$MANIFESTS_PATH/12-migration-job.yaml" ]; then
+                    sed -i "s|image: .*easyshop-migration:.*|image: ${DOCKER_USERNAME}/easyshop-migration:${IMAGE_TAG}|g" \
+                        "$MANIFESTS_PATH/12-migration-job.yaml"
+                fi
 
-            # Check for changes
-            if git diff --quiet; then
-                echo "No changes to commit"
-            else
-                git add "$MANIFESTS_PATH"/*.yaml
+                # Update ingress domain if file exists
+                if [ -f "$MANIFESTS_PATH/10-ingress.yaml" ]; then
+                    sed -i "s|host: .*|host: easyshop.letsdeployit.com|g" \
+                        "$MANIFESTS_PATH/10-ingress.yaml"
+                fi
 
-                git commit -m "Update image tags to ${IMAGE_TAG} [ci skip]"
+                # Check for changes
+                if git diff --quiet; then
+                    echo "No changes to commit"
+                else
+                    git add "$MANIFESTS_PATH"/*.yaml
 
-                # Set clean GitHub remote URL
-                git remote set-url origin "$GIT_REPO"
+                    git commit -m "Update image tags to ${IMAGE_TAG} [ci skip]"
 
-                # Create temporary Git authentication helper
-                GIT_ASKPASS=$(mktemp)
-                trap 'rm -f "$GIT_ASKPASS"' EXIT
+                    # Set clean GitHub remote URL
+                    git remote set-url origin "$GIT_REPO"
 
-                cat > "$GIT_ASKPASS" <<'EOF'
+                    # Create temporary Git authentication helper
+                    GIT_ASKPASS=$(mktemp)
+                    trap 'rm -f "$GIT_ASKPASS"' EXIT
+
+                    cat > "$GIT_ASKPASS" <<'EOF'
 #!/bin/sh
 case "$1" in
     *Username*) printf '%s\n' "$GIT_USERNAME" ;;
@@ -68,14 +80,15 @@ case "$1" in
 esac
 EOF
 
-                chmod 700 "$GIT_ASKPASS"
+                    chmod 700 "$GIT_ASKPASS"
 
-                export GIT_ASKPASS
-                export GIT_TERMINAL_PROMPT=0
+                    export GIT_ASKPASS
+                    export GIT_TERMINAL_PROMPT=0
 
-                # Push changes to GitHub
-                git push origin "HEAD:$GIT_BRANCH"
-            fi
-        '''
+                    # Push changes to GitHub
+                    git push origin "HEAD:$GIT_BRANCH"
+                fi
+            '''
+        }
     }
 }
