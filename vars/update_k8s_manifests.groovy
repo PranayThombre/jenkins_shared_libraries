@@ -1,11 +1,9 @@
-
-
-
 /**
  * Update Kubernetes manifests with new image tags
  */
 def call(Map config = [:]) {
 
+    // Configuration
     def imageTag = config.imageTag ?: error("Image tag is required")
     def manifestsPath = config.manifestsPath ?: 'kubernetes'
     def gitCredentials = config.gitCredentials ?: 'github-credentials'
@@ -24,39 +22,60 @@ def call(Map config = [:]) {
         passwordVariable: 'GIT_PASSWORD'
     )]) {
 
-        sh """
-            git config user.name "${gitUserName}"
-            git config user.email "${gitUserEmail}"
+        // Use single-quoted Groovy string to prevent secret interpolation
+        sh '''
+            set -eu
+
+            git config user.name "$GIT_USER_NAME"
+            git config user.email "$GIT_USER_EMAIL"
 
             # Update main application image
-            sed -i "s|image: .*easyshop-app:.*|image: ${dockerUsername}/easyshop-app:${imageTag}|g" \
-                ${manifestsPath}/08-easyshop-deployment.yaml
+            sed -i "s|image: .*easyshop-app:.*|image: ${DOCKER_USERNAME}/easyshop-app:${IMAGE_TAG}|g" \
+                "$MANIFESTS_PATH/08-easyshop-deployment.yaml"
 
             # Update migration image if file exists
-            if [ -f "${manifestsPath}/12-migration-job.yaml" ]; then
-                sed -i "s|image: .*easyshop-migration:.*|image: ${dockerUsername}/easyshop-migration:${imageTag}|g" \
-                    ${manifestsPath}/12-migration-job.yaml
+            if [ -f "$MANIFESTS_PATH/12-migration-job.yaml" ]; then
+                sed -i "s|image: .*easyshop-migration:.*|image: ${DOCKER_USERNAME}/easyshop-migration:${IMAGE_TAG}|g" \
+                    "$MANIFESTS_PATH/12-migration-job.yaml"
             fi
 
             # Update ingress domain if file exists
-            if [ -f "${manifestsPath}/10-ingress.yaml" ]; then
+            if [ -f "$MANIFESTS_PATH/10-ingress.yaml" ]; then
                 sed -i "s|host: .*|host: easyshop.letsdeployit.com|g" \
-                    ${manifestsPath}/10-ingress.yaml
+                    "$MANIFESTS_PATH/10-ingress.yaml"
             fi
 
             # Check for changes
             if git diff --quiet; then
                 echo "No changes to commit"
             else
-                git add ${manifestsPath}/*.yaml
+                git add "$MANIFESTS_PATH"/*.yaml
 
-                git commit -m "Update image tags to ${imageTag} [ci skip]"
+                git commit -m "Update image tags to ${IMAGE_TAG} [ci skip]"
 
-                git remote set-url origin \
-                "https://${GIT_USERNAME}:${GIT_PASSWORD}@github.com/PranayThombre/E-Commerce_Application.git"
+                # Set clean GitHub remote URL
+                git remote set-url origin "$GIT_REPO"
 
-                git push origin HEAD:${gitBranch}
+                # Create temporary Git authentication helper
+                GIT_ASKPASS=$(mktemp)
+                trap 'rm -f "$GIT_ASKPASS"' EXIT
+
+                cat > "$GIT_ASKPASS" <<'EOF'
+#!/bin/sh
+case "$1" in
+    *Username*) printf '%s\n' "$GIT_USERNAME" ;;
+    *Password*) printf '%s\n' "$GIT_PASSWORD" ;;
+esac
+EOF
+
+                chmod 700 "$GIT_ASKPASS"
+
+                export GIT_ASKPASS
+                export GIT_TERMINAL_PROMPT=0
+
+                # Push changes to GitHub
+                git push origin "HEAD:$GIT_BRANCH"
             fi
-        """
+        '''
     }
 }
