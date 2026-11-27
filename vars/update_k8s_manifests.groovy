@@ -53,7 +53,7 @@ def call(Map config = [:]) {
                 git commit -m "Update image tags to ${imageTag} [ci skip]"
 
                 git remote set-url origin \
-                    "https://\${GIT_USERNAME}:\${GIT_PASSWORD}@github.com/PranayThombre/E-Commerce_Application.git"
+                "https://${GIT_USERNAME}:${GIT_PASSWORD}@github.com/PranayThombre/E-Commerce_Application.git"
 
                 git push origin HEAD:${gitBranch}
             fi
